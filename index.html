@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Somya's Birthday Bakery Mission</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#fbfaf7;color:#2b2621;font-family:system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+canvas,#joy{touch-action:none;display:block}
+.hide{display:none!important}
+.btn{background:#a8733f;color:#fff;font-weight:700;border-radius:999px;padding:12px 20px}
+.pill{background:#fbfaf7ee;border:1px solid #f2e2c4;border-radius:16px;box-shadow:0 4px 14px #0003}
+.modal{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:#2b262199;padding:16px}
+.card{background:#fbfaf7;border-radius:22px;padding:20px;width:100%;max-width:340px;max-height:90vh;overflow:auto;text-align:center}
+.conf{position:fixed;top:-12px;width:8px;height:14px;z-index:30;pointer-events:none;animation:fall 3s linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+</style>
+</head>
+<body>
+<div id="load" class="modal" style="background:#fbfaf7"><div class="card">
+  <div class="text-5xl">🧁</div><h1 class="text-xl font-bold my-2">Madhur's Bakery</h1>
+  <div class="h-2 rounded bg-[#f2e2c4]"><div id="bar" class="h-2 rounded bg-[#a8733f]" style="width:0"></div></div>
+  <p id="status" class="text-sm my-3">Oven garam ho raha hai… 0%</p>
+  <button id="enter" class="btn hide">Enter Madhur's Bakery 🎂</button>
+</div></div>
+
+<div id="hud" class="hide fixed inset-0 pointer-events-none z-10" style="padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)">
+  <div class="p-3 flex flex-col gap-2">
+    <div id="banner" class="pill p-3 text-sm pointer-events-auto flex gap-2"><span>🎉 <b>Birthday Special Surprise for Somya!</b> Find the hidden Chocolate Cake &amp; claim your gift.</span><button id="bx" class="px-2">✕</button></div>
+    <div class="flex gap-2 items-start">
+      <div id="mission" class="pill px-3 py-2 text-xs font-bold flex-1"></div>
+      <button id="hint" class="pill w-10 h-10 pointer-events-auto">💡</button>
+      <div id="cart" class="pill w-12 h-10 flex items-center justify-center">🛒<b id="count">0</b></div>
+    </div>
+    <div id="toast" class="pill self-center px-4 py-2 text-sm hide"></div>
+  </div>
+  <div id="joy" class="absolute w-28 h-28 rounded-full pointer-events-auto" style="left:calc(20px + env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom));background:#fbfaf766;border:2px solid #fbfaf7">
+    <div id="knob" class="absolute w-12 h-12 rounded-full bg-[#a8733f]" style="left:30px;top:30px"></div>
+  </div>
+</div>
+
+<div id="product" class="modal hide"><div class="card">
+  <div class="text-6xl">🎂</div><h2 class="text-lg font-bold">Special Chocolate Birthday Cake</h2>
+  <p class="my-2 inline-block bg-[#f2e2c4] rounded-full px-3 py-1 text-sm">A Gift from Madhur Gupta 🎁</p>
+  <p class="text-2xl font-bold mb-3">₹0.00</p>
+  <button id="add" class="btn w-full">Add to Cart 🛒</button><button id="later" class="mt-3 text-sm underline">Baad mein</button>
+</div></div>
+
+<div id="receipt" class="modal hide"><div class="card">
+  <h2 class="text-lg font-bold">🧾 Madhur's Bakery</h2><div id="rows" class="text-sm text-left my-3 border-y border-dashed border-[#a8733f] py-2"></div>
+  <div class="bg-[#f2e2c4] rounded-xl p-2 font-bold">A Gift from Madhur Gupta 🎁</div>
+  <p class="text-sm my-2">Thank you for visiting! Happy Birthday!</p>
+  <button id="ok" class="btn w-full" style="background:#1f9d55">OK — Send Thank You on WhatsApp 💚</button>
+  <button id="replay" class="mt-3 text-sm underline">Replay Mission</button>
+</div></div>
+
+<script type="module">
+const WHATSAPP_NUMBER = '91XXXXXXXXXX';
+
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
+import {clone as cloneSkin} from 'three/addons/utils/SkeletonUtils.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
+
+const $=id=>document.getElementById(id), PI=Math.PI;
+const FIELDS=[['Receipt No','#BDAY-019'],['Date','13 Jan 2027'],['Customer','Somya'],['Issued By','Madhur Gupta'],['Item','1x Special Chocolate Birthday Cake'],['Amount','₹0.00']];
+$('rows').innerHTML=FIELDS.map(([a,b])=>`<div class="flex justify-between gap-3"><span>${a}</span><b class="text-right">${b}</b></div>`).join('');
+
+/* ---------- scene ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
+let dpr=Math.min(devicePixelRatio,1.5);
+renderer.setPixelRatio(dpr); renderer.setSize(innerWidth,innerHeight); document.body.prepend(renderer.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#f2e2c4');
+const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.08,40); camera.rotation.order='YXZ';
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+scene.add(new THREE.HemisphereLight('#fff6e8','#8a6a4a',2.2));
+const sun=new THREE.DirectionalLight('#ffe2b8',1); sun.position.set(3,6,4); scene.add(sun);
+
+const mat=c=>new THREE.MeshLambertMaterial({color:c});
+function box(w,h,d,c,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(c));m.position.set(x,y,z);scene.add(m);return m}
+// floor tiles (instanced), walls, 3 zones
+const solids=[];
+function solid(x,z,w,d){solids.push({x,z,w:w/2+.28,d:d/2+.28})}
+const tiles=new THREE.InstancedMesh(new THREE.PlaneGeometry(.98,.98).rotateX(-PI/2),mat('#ffffff'),224), o=new THREE.Object3D();
+for(let i=0;i<224;i++){const x=i%14,z=Math.floor(i/14),cafe=x<6&&z<7;o.position.set(x-6.5,0,z-7.5);o.updateMatrix();tiles.setMatrixAt(i,o.matrix);tiles.setColorAt(i,new THREE.Color(cafe?((x+z)%2?'#a87b50':'#966a42'):((x+z)%2?'#e8d3ab':'#c99d6b')))}
+scene.add(tiles);
+function wall(w,d,x,z,c='#f6ead3',h=3.2){box(w,h,d,c,x,h/2,z);box(w+.04,.9,d+.04,'#a8733f',x,.45,z);solid(x,z,w,d)}
+wall(14,.2,0,-8.1); wall(14,.2,0,8.1); wall(.2,16,-7.1,0,'#efdfc0'); wall(.2,16,7.1,0,'#efdfc0');
+wall(3.8,.2,-5.1,-1,'#f2e2c4'); wall(.2,7,-1,-4.5,'#f2e2c4'); // cafe corner, darwaza x -3.2 se -1
+
+/* ---------- models ---------- */
+const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+  .setDRACOLoader(new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/'));
+function shrink(t){ // phone RAM bachane ke liye textures 512px
+  const i=t?.image; if(!i||Math.max(i.width,i.height)<=512)return;
+  const s=512/Math.max(i.width,i.height),c=document.createElement('canvas');
+  c.width=Math.round(i.width*s);c.height=Math.round(i.height*s);c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+  i.close?.(); t.image=c; t.needsUpdate=true;
+}
+function cheap(m){
+  shrink(m.map);
+  const glass=m.transmission>0||/glass/i.test(m.name);
+  return new THREE.MeshLambertMaterial({name:m.name,color:m.color,map:m.map,side:m.side,vertexColors:m.vertexColors,alphaTest:m.alphaTest,
+    transparent:m.transparent||glass,opacity:glass?.3:m.opacity,depthWrite:!glass,emissive:m.emissive,emissiveMap:m.emissiveMap});
+}
+const get=url=>new Promise((res,rej)=>{const t=setTimeout(()=>rej('timeout'),60000);loader.load(url,g=>{clearTimeout(t);res(g)},undefined,e=>{clearTimeout(t);rej(e)})});
+async function model(name){
+  for(const n of [...new Set([name,name.toLowerCase()])]){
+    try{const g=await get(`./${n}.glb`);g.scene.traverse(c=>{if(c.isMesh)c.material=Array.isArray(c.material)?c.material.map(cheap):cheap(c.material)});return g.scene}
+    catch(e){console.warn('Skip/retry',n,e)}
+  }
+  return null;
+}
+// Koi model ulta/tircha dikhe to yahan number badlo (0, PI/2, PI, -PI/2)
+const ROT={boy:0,counter:0,mostrador:-PI/2,cafe:0,cart:PI};
+// size diya to usme fit, warna asli scale (F15: 1 unit = 1 m)
+function fit(src,size,by='w'){
+  const m=cloneSkin(src),g=new THREE.Group();g.add(m);g.updateMatrixWorld(true);
+  const b=new THREE.Box3().setFromObject(m,true),s=b.getSize(new THREE.Vector3());
+  if(size){m.scale.multiplyScalar(size/(by==='h'?s.y:Math.max(s.x,s.z))||1);g.updateMatrixWorld(true);b.setFromObject(m,true)}
+  const c=b.getCenter(new THREE.Vector3());m.position.x-=c.x;m.position.z-=c.z;m.position.y-=b.min.y;
+  return g;
+}
+const lib={}, missing=[];
+function put(name,x,z,{size,by,y=0,rot=0,hit=false}={}){
+  if(!lib[name])return null;
+  const g=fit(lib[name],size,by);g.position.set(x,y,z);g.rotation.y=rot;scene.add(g);g.updateMatrixWorld(true);
+  if(hit){const k=new THREE.Box3().setFromObject(g,true).getSize(new THREE.Vector3());solid(x,z,k.x,k.z)}
+  return g;
+}
+const ray=new THREE.Raycaster(), DOWN=new THREE.Vector3(0,-1,0);
+function top(obj,x,z,fallback){if(!obj)return fallback;ray.set(new THREE.Vector3(x,2.4,z),DOWN);ray.far=Infinity;return ray.intersectObject(obj,true)[0]?.point.y??fallback}
+// ek model ki kai copies = InstancedMesh. spots: [x,y,z,rot]
+function inst(name,size,spots){
+  if(!lib[name]||!spots.length)return;
+  const g=fit(lib[name],size),parts=[];g.updateMatrixWorld(true);
+  g.traverse(c=>{if(c.isMesh){const im=new THREE.InstancedMesh(c.geometry,c.material,spots.length);parts.push([c,im]);scene.add(im)}});
+  spots.forEach(([x,y,z,r=0],i)=>{g.position.set(x,y,z);g.rotation.y=r;g.updateMatrixWorld(true);parts.forEach(([c,im])=>im.setMatrixAt(i,c.matrixWorld))});
+  parts.forEach(([,im])=>{im.instanceMatrix.needsUpdate=true;im.computeBoundingSphere()});
+}
+const BAKE=['bagel','baguette','bread_shelf','cinnamon_roll','cookie_stack','croissant','donut_choco','donut_cream','melon_pan','muffin','pie','pretzel','shokupan','basket','paper_bag','milk_pitcher'].map(n=>`bakery_${n}_01`);
+const TOOLS=['board_knife','cooling_rack','oven','price_board','rolling_pin','showcase','spoon','tongs','tray'].map(n=>`bakery_${n}_01`);
+const F15=['Till_Section_Oak_Marble','Cash_Register_Mechanical','Pastry_Case_Oak_Brass_1500','Bread_Wall_Oak_1600','Oven_Three_Deck','Shelf_Wall_Maple_1250','Rack_Trolley_Nine','Table_Cafe_Marble_Iron','Chair_Bentwood_Cane','Sack_Flour_A','Plant_Aspidistra_Pot','Clock_Wall_Brass_600','Pendant_Globe_Opal','Door_Shop_Glazed_Green','Cake_Stand_Porcelain','Cake_Layer_Chocolate'].map(n=>'SM_F15_'+n);
+const NAMES=['boy','low_poly_shopping_cart','cash_counter__checkout','mostrador_counter','free_isometric_cafe','low_poly_rack','industrial_table','birthday_gift_box_3d','chocolate','kinder_bar_chocolate','flower_bouquet','LowPolyBakery_Scene','set',...BAKE,...TOOLS,...F15];
+let cafe=null;
+function build(){
+  const f=n=>'SM_F15_'+n;
+  // Zone 1: entrance
+  put('low_poly_shopping_cart',1.3,5.4,{size:1,rot:ROT.cart,hit:true});
+  const mos=put('mostrador_counter',6.2,3.4,{size:2.2,rot:ROT.mostrador,hit:true});
+  put(f('Door_Shop_Glazed_Green'),0,7.95,{rot:PI});
+  put(f('Plant_Aspidistra_Pot'),-6.4,7.3,{hit:true});put(f('Plant_Aspidistra_Pot'),6.4,7.3,{hit:true});
+  [[-4.4,4.6],[-4.4,1.4]].forEach(([x,z])=>{const t=put(f('Table_Cafe_Marble_Iron'),x,z,{hit:true});put(f('Chair_Bentwood_Cane'),x-.8,z,{rot:PI/2,hit:true});put(f('Chair_Bentwood_Cane'),x+.8,z,{rot:-PI/2,hit:true});put('flower_bouquet',x,z,{size:.35,y:top(t,x,z,.75)})});
+  put(f('Bread_Wall_Oak_1600'),-6.6,3,{rot:PI/2,hit:true});
+  put('low_poly_rack',-6.4,6,{size:1.6,by:'h',rot:PI/2,hit:true});
+  // Zone 2: billing
+  const till=put('cash_counter__checkout',TILL.x,TILL.z,{size:2.4,rot:ROT.counter,hit:true})||put(f('Till_Section_Oak_Marble'),TILL.x,TILL.z,{hit:true});
+  if(!till){box(2.4,1,.8,'#a8733f',TILL.x,.5,TILL.z);solid(TILL.x,TILL.z,2.4,.8)}
+  laser.position.y=top(till,TILL.x,TILL.z,1)+.03;
+  put(f('Cash_Register_Mechanical'),TILL.x+.8,TILL.z,{y:top(till,TILL.x+.8,TILL.z,1)});
+  put('birthday_gift_box_3d',TILL.x-.7,TILL.z,{size:.28,y:top(till,TILL.x-.7,TILL.z,1)});
+  put('boy',TILL.x,TILL.z-1.1,{size:1.75,by:'h',rot:ROT.boy,hit:true});
+  const pc=put(f('Pastry_Case_Oak_Brass_1500'),.3,-3.6,{hit:true});
+  put(f('Oven_Three_Deck'),5.8,-6.8,{hit:true});put(f('Rack_Trolley_Nine'),.0,-6.9,{hit:true});
+  put(f('Sack_Flour_A'),6.5,-5.2,{hit:true});put(f('Clock_Wall_Brass_600'),TILL.x,-7.96,{y:2.3});
+  put('industrial_table',6.2,-1.6,{size:1.6,rot:PI/2,hit:true});
+  put('LowPolyBakery_Scene',6.2,.6,{size:1.1,hit:true});put('set',5.9,6,{size:.8,hit:true});
+  // bhare hue shelves: back wall + right wall, InstancedMesh
+  const spots=[];
+  for(const y of [1.35,1.9,2.45]){
+    box(3.6,.05,.4,'#8a5a32',3,y,-7.8);for(let x=1.4;x<4.7;x+=.4)spots.push([x,y+.03,-7.78,0]);
+    box(.4,.05,4.2,'#8a5a32',6.8,y,-.4);for(let z=-2.3;z<1.6;z+=.42)spots.push([6.78,y+.03,z,-PI/2]);
+  }
+  BAKE.forEach((n,i)=>inst(n,.3,spots.filter((_,k)=>k%BAKE.length===i)));
+  // counters par saaman
+  TOOLS.forEach((n,i)=>{const x=i<5?-.3+i*.3:6.2,z=i<5?-3.6:2.6+(i-5)*.4;put(n,x,z,{size:.28,y:top(i<5?pc:mos,x,z,1)})});
+  ['chocolate','kinder_bar_chocolate'].forEach((n,i)=>put(n,TILL.x-.35+i*.35,TILL.z+.2,{size:.22,y:top(till,TILL.x-.35+i*.35,TILL.z+.2,1)}));
+  // Zone 3: cafe corner + chhupa hua cake
+  cafe=put('free_isometric_cafe',-3.9,-6.4,{size:3,rot:ROT.cafe});
+  if(cafe){ // cafe ka apna floor y=0 par laao
+    const hits=[-.9,-.4,0,.4,.9].flatMap(dx=>[-.9,-.4,.4,.9].map(dz=>top(cafe,-3.9+dx,-6.4+dz,null))).filter(h=>h!==null&&h<.7).sort((a,b)=>a-b);
+    if(hits.length)cafe.position.y=.015-hits[hits.length>>1];
+    cafe.traverse(c=>{if(c.isMesh)[].concat(c.material).forEach(m=>m.side=THREE.DoubleSide)});cafe.updateMatrixWorld(true);
+  }
+  const tb=put(f('Table_Cafe_Marble_Iron'),CAKE.x,CAKE.z,{hit:true});
+  if(!tb){box(.7,.75,.7,'#8a5a32',CAKE.x,.375,CAKE.z);solid(CAKE.x,CAKE.z,.7,.7)}
+  const ty=top(tb,CAKE.x,CAKE.z,.75), st=put(f('Cake_Stand_Porcelain'),CAKE.x,CAKE.z,{y:ty}), cy=top(st,CAKE.x,CAKE.z,ty);
+  if(!put(f('Cake_Layer_Chocolate'),CAKE.x,CAKE.z,{y:cy}))box(.3,.18,.3,'#4a2618',CAKE.x,cy+.09,CAKE.z);
+  CAKE.y=cy+.1;hitCake.position.copy(CAKE);
+  [[-4,-4],[3,-2],[0,3]].forEach(([x,z])=>put(f('Pendant_Globe_Opal'),x,z,{y:2.4}));
+}
+let done=0,next=0;
+async function worker(){
+  while(next<NAMES.length){
+    const n=NAMES[next++];
+    try{const m=await model(n);if(m)lib[n]=m;else missing.push(n)}catch(e){missing.push(n);console.warn(n,e)}
+    const pc=Math.round(++done/NAMES.length*100);$('bar').style.width=pc+'%';$('status').textContent=`Bakery saj rahi hai… ${pc}%`;
+  }
+}
+Promise.all([worker(),worker(),worker(),worker()]).then(()=>{
+  try{build()}catch(e){console.warn(e)}
+  $('status').textContent=location.search.includes('debug')&&missing.length?'Missing: '+missing.join(', '):'Sab taiyaar hai! ✨';
+  $('enter').classList.remove('hide');
+});
+
+// markers
+const CAKE=new THREE.Vector3(-6.3,1,-3.2), TILL=new THREE.Vector3(3.4,1,-3.6);
+const ring=new THREE.Mesh(new THREE.TorusGeometry(.28,.02,6,24).rotateX(PI/2),new THREE.MeshBasicMaterial({color:'#ffc44d',transparent:true}));scene.add(ring);
+const spark=new THREE.Points(new THREE.BufferGeometry().setFromPoints([...Array(20)].map((_,i)=>new THREE.Vector3(Math.cos(i*2.4)*.35,(i%7)*.08,Math.sin(i*2.4)*.35))),new THREE.PointsMaterial({color:'#ffd978',size:.04}));scene.add(spark);
+const arrow=new THREE.Mesh(new THREE.ConeGeometry(.18,.35,8).rotateX(PI),new THREE.MeshBasicMaterial({color:'#ff9f1c'}));scene.add(arrow);
+const laser=box(.04,.02,.8,'#ff0000',0,1.08,TILL.z);laser.material=new THREE.MeshBasicMaterial({color:'#ff1a1a'});laser.visible=false;
+const hitCake=box(.8,.8,.8,0,CAKE.x,CAKE.y,CAKE.z), hitTill=box(2.3,1.2,.9,0,TILL.x,.7,TILL.z);
+hitCake.visible=hitTill.visible=false;
+
+/* ---------- audio ---------- */
+let ac;
+function tone(f,dur,vol=.15,type='sine',at=0){
+  if(!ac)return;const t=ac.currentTime+at,os=ac.createOscillator(),g=ac.createGain();
+  os.type=type;os.frequency.value=f;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  os.connect(g).connect(ac.destination);os.start(t);os.stop(t+dur);
+}
+const step=()=>{const wood=pos.x<-1&&pos.z<-1;tone(wood?110:190,.07,.09,'triangle');tone(wood?70:320,.03,.04)};
+const melody=()=>[[392,.25],[392,.2],[440,.45],[392,.45],[523,.45],[494,.8]].reduce((t,[f,d])=>(tone(f,d,.18,'triangle',t),t+d*.85),0);
+
+/* ---------- state ---------- */
+const pos=new THREE.Vector3(), keys={}, joy={x:0,y:0};
+let yaw,pitch,state,dist,near,run=0,timers=[];
+const later=(f,ms)=>timers.push(setTimeout(f,ms));
+const open=()=>!$('product').classList.contains('hide')||!$('receipt').classList.contains('hide');
+function reset(){
+  timers.forEach(clearTimeout);timers=[];
+  pos.set(0,1.6,6.8);yaw=0;pitch=0;state='find';dist=0;near=false;
+  $('count').textContent='0';$('mission').textContent='Mission 1: Find the hidden Chocolate Cake';
+  ['product','receipt','toast'].forEach(i=>$(i).classList.add('hide'));$('banner').classList.remove('hide');
+  laser.visible=false;stopInput();
+}
+function stopInput(){joy.x=joy.y=0;$('knob').style.transform='';for(const k in keys)keys[k]=0;jid=lid=null}
+function toast(t){$('toast').textContent=t;$('toast').classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').classList.add('hide'),2500)}
+function showCake(){if(state!=='find'||open())return;stopInput();$('product').classList.remove('hide')}
+function checkout(){
+  if(state!=='pay')return;state='scan';stopInput();laser.visible=true;laser.userData.t=performance.now();
+  later(()=>tone(1750,.14,.2,'square'),800);
+  later(()=>{laser.visible=false;state='done';$('receipt').classList.remove('hide');confetti();melody()},1700);
+}
+function confetti(){for(let i=0;i<60;i++){const d=document.createElement('i');d.className='conf';d.style.cssText=`left:${Math.random()*100}vw;background:hsl(${Math.random()*360} 80% 60%);animation-delay:${Math.random()}s`;document.body.append(d);setTimeout(()=>d.remove(),4200)}}
+
+$('enter').onclick=()=>{
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();tone(660,.2)}catch(e){console.warn(e)}
+  $('load').classList.add('hide');$('hud').classList.remove('hide');run=1;
+};
+$('bx').onclick=()=>$('banner').classList.add('hide');
+$('later').onclick=()=>$('product').classList.add('hide');
+$('add').onclick=()=>{
+  state='pay';$('product').classList.add('hide');$('count').textContent='1';
+  [880,1175,1568].forEach((f,i)=>tone(f,.25,.15,'sine',i*.08));
+  const r=$('cart').getBoundingClientRect(),e=document.createElement('div');e.textContent='🎂';
+  e.style.cssText='position:fixed;left:50%;top:50%;font-size:42px;z-index:30';document.body.append(e);
+  e.animate([{transform:'none'},{transform:`translate(${r.left-innerWidth/2}px,${r.top-innerHeight/2}px) scale(.3)`}],{duration:700,easing:'ease-in'}).onfinish=()=>e.remove();
+  $('mission').textContent='Mission 2: Go to the Billing Counter to claim your gift!';
+};
+$('hint').onclick=()=>{
+  const t=state==='find'?CAKE:TILL,dx=t.x-pos.x,dz=t.z-pos.z,d=Math.hypot(dx,dz);
+  let a=Math.atan2(-dx,-dz)-yaw;a=Math.atan2(Math.sin(a),Math.cos(a));
+  const dir=Math.abs(a)<.6?'seedha aage':Math.abs(a)>2.4?'peeche':a>0?'left side':'right side';
+  const inCafe=pos.x<-1&&pos.z<-1;
+  toast(state==='find'&&!inCafe?`${d<9?'Warm':'Cold'}: Cafe corner dhoondo ✨ (${dir})`:d<3?`Very close! (${dir})`:`Warm, chalte raho ✨ (${dir})`);
+};
+$('replay').onclick=reset;
+$('ok').onclick=()=>{
+  const c=document.createElement('canvas');c.width=800;c.height=1100;const x=c.getContext('2d');
+  const text=(t,y,size=28,px=400,al='center',col='#2b2621')=>{x.fillStyle=col;x.textAlign=al;x.font=`bold ${size}px system-ui,sans-serif`;x.fillText(t,px,y)};
+  const dash=y=>{x.setLineDash([12,8]);x.strokeStyle='#a8733f';x.lineWidth=3;x.beginPath();x.moveTo(60,y);x.lineTo(740,y);x.stroke()};
+  x.fillStyle='#fbfaf7';x.fillRect(0,0,800,1100);x.setLineDash([12,8]);x.strokeStyle='#a8733f';x.lineWidth=4;x.strokeRect(24,24,752,1052);
+  text("Madhur's Bakery",120,54);text('Birthday Gift Receipt 🎂',175,28);dash(215);
+  FIELDS.forEach(([a,b],i)=>{const y=280+i*70;text(a,y,26,60,'left','#a8733f');text(b,y,b.length>25?23:28,740,'right')});
+  dash(690);x.fillStyle='#f2e2c4';x.fillRect(60,730,680,100);text('A Gift from Madhur Gupta 🎁',792,34);
+  text('Thank you for visiting! Happy Birthday!',895,28);
+  x.fillStyle='#2b2621';for(let i=0,p=170;p<630;i++){const w=3+(i*7%3)*3;x.fillRect(p,935,w,80);p+=w+5}
+  text('BDAY-019',1050,24);
+  const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='Somya_Birthday_Receipt.png';document.body.append(a);a.click();a.remove();
+  const msg="Hey Madhur! 😊 Thank you so much for the sweet Birthday Surprise and the Chocolate Cake! 🎂🎁 'A Gift from Madhur Gupta' padh kar bahut achha laga. It really made my birthday special! — Somya ✨";
+  const num=WHATSAPP_NUMBER.includes('X')?'':WHATSAPP_NUMBER;
+  // same-tab navigation popup blocker mein nahi fasta
+  setTimeout(()=>{location.href=`https://wa.me/${num}?text=${encodeURIComponent(msg)}`},500);
+};
+
+/* ---------- controls ---------- */
+let jid=null,lid=null,lx,ly,moved;
+const J=$('joy'),cv=renderer.domElement;
+function stick(e){const r=J.getBoundingClientRect();let x=(e.clientX-r.left-r.width/2)/40,y=(e.clientY-r.top-r.height/2)/40;const l=Math.max(1,Math.hypot(x,y));joy.x=x/l;joy.y=y/l;$('knob').style.transform=`translate(${joy.x*32}px,${joy.y*32}px)`}
+J.onpointerdown=e=>{jid=e.pointerId;J.setPointerCapture(jid);stick(e)};
+J.onpointermove=e=>{if(e.pointerId===jid)stick(e)};
+J.onpointerup=J.onpointercancel=()=>{jid=null;joy.x=joy.y=0;$('knob').style.transform=''};
+cv.onpointerdown=e=>{if(lid!==null)return;lid=e.pointerId;cv.setPointerCapture(lid);lx=e.clientX;ly=e.clientY;moved=0};
+cv.onpointermove=e=>{if(e.pointerId!==lid||open())return;const dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);yaw-=dx*.005;pitch=THREE.MathUtils.clamp(pitch-dy*.004,-1.1,1.1)};
+cv.onpointerup=e=>{
+  if(e.pointerId!==lid)return;lid=null;if(moved>10||open())return;
+  ray.far=Infinity;ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);
+  const h=ray.intersectObjects([hitCake,hitTill])[0];
+  if(h&&h.distance<5){h.object===hitCake?showCake():checkout()}
+};
+cv.onpointercancel=()=>lid=null;
+addEventListener('keydown',e=>keys[e.code]=1);addEventListener('keyup',e=>keys[e.code]=0);addEventListener('blur',()=>stopInput());
+
+/* ---------- loop ---------- */
+const dir=new THREE.Vector3(), from=new THREE.Vector3();
+function free(x,z){
+  if(solids.some(s=>Math.abs(x-s.x)<s.w&&Math.abs(z-s.z)<s.d))return false;
+  if(cafe&&x<-1&&z<-4){dir.set(x-pos.x,0,z-pos.z);const l=dir.length();if(l){from.set(pos.x,.6,pos.z);ray.set(from,dir.normalize());ray.far=l+.25;if(ray.intersectObject(cafe,true).length)return false}}
+  return true;
+}
+reset();
+let last=performance.now(),frames=0,fpsT=last;
+renderer.setAnimationLoop(now=>{
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  if(++frames,now-fpsT>2500){if(run&&!document.hidden&&frames*1000/(now-fpsT)<28&&dpr>.75){dpr=Math.max(.75,dpr-.25);renderer.setPixelRatio(dpr)}frames=0;fpsT=now}
+  let bob=0;
+  if(run&&!open()&&state!=='scan'){
+    let sx=joy.x+((keys.KeyD||keys.ArrowRight)?1:0)-((keys.KeyA||keys.ArrowLeft)?1:0);
+    let sz=joy.y+((keys.KeyS||keys.ArrowDown)?1:0)-((keys.KeyW||keys.ArrowUp)?1:0);
+    const l=Math.max(1,Math.hypot(sx,sz)),v=2.6*dt/l,s=Math.sin(yaw),c=Math.cos(yaw);
+    const dx=(sx*c+sz*s)*v,dz=(sz*c-sx*s)*v,ox=pos.x,oz=pos.z;
+    if(free(pos.x+dx,pos.z))pos.x+=dx;
+    if(free(pos.x,pos.z+dz))pos.z+=dz;
+    const m=Math.hypot(pos.x-ox,pos.z-oz);
+    if(m>.001){const n=Math.floor(dist/.65);dist+=m;if(Math.floor(dist/.65)>n)step();bob=Math.sin(dist/.65*PI*2)*.025}
+    const t=state==='find'?CAKE:TILL,d=Math.hypot(t.x-pos.x,t.z-pos.z),R=state==='find'?2:2.5;
+    if(d<R&&!near){near=true;state==='find'?showCake():checkout()}
+    if(d>R+.3)near=false;
+  }
+  camera.position.set(pos.x,pos.y+bob,pos.z);camera.rotation.set(pitch,yaw,0);
+  const p=1+Math.sin(now/300)*.15;
+  ring.visible=spark.visible=state==='find'&&Math.hypot(CAKE.x-pos.x,CAKE.z-pos.z)<4;
+  ring.position.set(CAKE.x,CAKE.y-.08,CAKE.z);ring.scale.setScalar(p);spark.position.set(CAKE.x,CAKE.y,CAKE.z);spark.rotation.y=now/900;
+  arrow.visible=state==='pay';arrow.position.set(TILL.x,2.15+Math.sin(now/300)*.1,TILL.z);
+  if(laser.visible)laser.position.x=TILL.x+Math.sin((now-laser.userData.t)/220);
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
